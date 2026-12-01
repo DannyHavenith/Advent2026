@@ -1,14 +1,21 @@
 #! /bin/bash
 
-DAY=$(printf "%02d" $1)
-DAYF=day${DAY}
+SCRIPT_DIR="$(dirname -- "${BASH_SOURCE[0]}")"
 
-mkdir -p ${DAYF}
-if [[ -e ${DAYF}/${DAYF}a.cpp ]]
+DAY=$(printf "%02d" $1)
+DAY_NAME=day${DAY}
+
+
+
+mkdir -p ${DAY_NAME}
+if [[ -e ${DAY_NAME}/${DAY_NAME}a.cpp ]]
 then
-    echo "Not overwriting existing ${DAYF}/${DAYF}a.cpp"
+    echo "Not overwriting existing ${DAY_NAME}/${DAY_NAME}a.cpp"
 else
-    cp template.cpp ${DAYF}/${DAYF}a.cpp
+    cp template.cpp ${DAY_NAME}/${DAY_NAME}a.cpp
+    $SCRIPT_DIR/extract_code.py https://adventofcode.com/2026/day/$1 > ${DAY_NAME}/example.txt
+    # can't use curl to get the input, because input is user-specific and requires login
 fi
-code ${DAYF}/${DAYF}a.cpp ${DAYF}/example${DAY}.txt ${DAYF}/input${DAY}.txt
+
+code ${DAY_NAME}/${DAY_NAME}a.cpp ${DAY_NAME}/example.txt ${DAY_NAME}/input.txt
 gio open https://adventofcode.com/2026/day/$1

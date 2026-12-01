@@ -111,21 +111,21 @@ def main():
         success, output, actual = run_program(program_path)
         
         if not success:
-            print(f"❌ FAILED - {output}")
+            print(f"FAILED - {output}")
             failed += 1
             continue
         
         if actual is None:
-            print(f"❌ FAILED - No number found in output")
+            print("FAILED - No number found in output")
             print(f"   Output: {output[:100]}")
             failed += 1
             continue
         
         if actual == expected:
-            print(f"✓ PASSED (expected {expected}, got {actual})")
+            print(f"PASSED (expected {expected})")
             passed += 1
         else:
-            print(f"❌ FAILED - Expected {expected}, got {actual}")
+            print(f"FAILED - Expected {expected}, got {actual}")
             failed += 1
     
     print(f"\n{'='*60}")
