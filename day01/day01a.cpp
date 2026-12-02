@@ -3,9 +3,9 @@
 #include <cassert>
 #include <fstream>
 #include <iostream>
-#include <map>
 #include <numeric>
 #include <string>
+#include <unordered_map>
 
 int main()
 {
@@ -13,8 +13,8 @@ int main()
     std::ifstream  input{"input.txt"};
     constexpr auto topCount = 3;
 
-    std::map<int, size_t> inputCounts;
-    std::string           line;
+    std::unordered_map<int, size_t> inputCounts;
+    std::string                     line;
     while (getline(input, line))
     {
         inputCounts[std::stoi(line)]++;

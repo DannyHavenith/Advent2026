@@ -23,9 +23,7 @@ Measurements so far:
 
 | Day | Part | Duration |
 |-----|------|----------|
-| 1   | a    | 253us    |
-| 1   | b    | 253us    |
+| 1   | a    | 160us    |
+| 1   | b    | 160us    |
 | 2   | a    |  52us    |
 | 2   | b    |  50us    |
-
-
