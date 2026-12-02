@@ -8,7 +8,7 @@ namespace
 {
     using Count = std::uint32_t;
     using Step = std::int8_t;
-    using Stock = std::array<Count, 6>;
+    using Stock = std::array<Count, 7>; // one larger than strictly necessary see algorithm
 
     auto ToStep(char c)
     {
@@ -33,27 +33,31 @@ int main()
     std::string line;
     getline(input, line);
 
+    // count how many steps we have of each kind.
     Stock stock = {};
     for (const auto c : line)
     {
         stock[ToStep(c)]++;
     }
+    stock[6] = stock[0];
 
-    Step  state = 0;
+    Step  state = 6;
     Count distance = 0;
     while (true)
     {
         auto stepDistance = 6;
-        while (stock[state] == 0 and stepDistance)
+        while (state and stock[state] == 0)
         {
-            // state  + 5 ~ state - 1 (mod 6)
-            state = static_cast<Step>((state + 5) % 6);
+            --state;
             --stepDistance;
         }
-        if (not stepDistance) break;
+
+        if (not state) break;
 
         distance += stepDistance;
         stock[state]--;
+        distance += 6 * stock[state];
+        stock[state] = 0;
     }
 
     std::cout << "distance: " << distance << '\n';
