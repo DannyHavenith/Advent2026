@@ -27,3 +27,6 @@ Measurements so far:
 | 1   | b    | 160us    |
 | 2   | a    |  52us    |
 | 2   | b    |  50us    |
+| 3   | a    |   2ms    |
+| 3   | b    |   7ms    |
+
