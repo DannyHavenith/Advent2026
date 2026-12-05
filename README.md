@@ -31,4 +31,7 @@ Measurements so far:
 | 3   | b    |   7ms    |
 | 4   | a    | 340us    |
 | 4   | b    |   2ms    |
+| 5   | a    |  60us    |
+| 5   | b    |   3ms    |
+
 
