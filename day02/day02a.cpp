@@ -1,8 +1,8 @@
 #include "../timer.h"
 
-#include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <ranges>
 #include <string>
 
 namespace
@@ -13,21 +13,14 @@ namespace
     auto ToStep(char c)
     {
         using namespace std::string_literals;
-        if (c == 'r') return 0;
-        if (c == 'o') return 1;
-        if (c == 'y') return 2;
-        if (c == 'g') return 3;
-        if (c == 'b') return 4;
-        if (c == 'v') return 5;
-
-        throw std::runtime_error("unexpected input: "s + std::string{c, 1});
+        return "roygbv"s.find(c);
     }
 
     auto ToProgram(std::string_view s)
     {
-        Program program;
-        std::transform(begin(s), end(s), std::back_inserter(program), ToStep);
-        return program;
+        using namespace std::views;
+        using namespace std::ranges;
+        return s | transform(ToStep) | to<Program>();
     }
 
     auto Distance(Step start, Step end)

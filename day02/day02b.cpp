@@ -13,14 +13,7 @@ namespace
     auto ToStep(char c)
     {
         using namespace std::string_literals;
-        if (c == 'r') return 0;
-        if (c == 'o') return 1;
-        if (c == 'y') return 2;
-        if (c == 'g') return 3;
-        if (c == 'b') return 4;
-        if (c == 'v') return 5;
-
-        throw std::runtime_error("unexpected input: "s + std::string{c, 1});
+        return "roygbv"s.find(c);
     }
 
 } // namespace
