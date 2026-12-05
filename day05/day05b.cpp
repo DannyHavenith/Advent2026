@@ -1,6 +1,7 @@
 #include "../timer.h"
 
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <numeric>
 #include <regex>
@@ -13,8 +14,7 @@ namespace
     using Function = std::function<Number(Number)>;
     using Functions = std::vector<Function>;
 
-    const std::regex buttonDefinition{R"(\[((\d+)|(\*\d+)|(/\d+)|(\d+)->(\d+)|(oct)|(bksp))\])"};
-    Number           Oct(Number in)
+    Number Oct(Number in)
     {
         Number acc = 0;
         Number multiplier = 1;
@@ -44,26 +44,42 @@ namespace
         return acc;
     }
 
-    // I'm too lazy to write the parsing function so I parsed the input myself.
-    //
-    auto ParseButtons(const std::string&)
+    auto ParseButtons(const std::string& buttons)
     {
-        const Functions functions{
-            [](Number n) { return ReplaceDigit(n, 0, 9); },
-            [](Number n) { return 10 * n + 5; },
-            [](Number n) { return ReplaceDigit(n, 1, 9); },
-            Oct,
-            [](Number n) { return n * 7; },
-            [](Number n) { return n / 10; },
-            [](Number n) { return 10 * n + 7; },
-            [](Number n) { return n * 9; },
-            [](Number n) { return n / 3; },
-        };
-        // using It = std::sregex_iterator;
-        // for (auto it = It{begin(buttons), end(buttons), buttonDefinition}; it != It{}; ++it)
-        // {
-        //     std::cout << (*it)[0] << '\n';
-        // }
+        using namespace std::placeholders;
+        using It = std::sregex_iterator;
+        //                                        v-1     v-2    v-3   v-4 & 5      v-6   v-7
+        const std::regex buttonDefinition{R"(\[(?:(\d+)|\*(\d+)|/(\d+)|(\d+)->(\d+)|(oct)|(bksp))\])"};
+
+        Functions functions;
+        for (const auto& m :
+             std::ranges::subrange(It{begin(buttons), end(buttons), buttonDefinition}, std::default_sentinel))
+        {
+            if (auto& s = m[1]; s.matched)
+            {
+                functions.push_back([c = stoi(s)](Number n) { return n * 10 + c; });
+            }
+            if (auto& s = m[2]; s.matched)
+            {
+                functions.push_back([c = stoi(s)](Number n) { return n * c; });
+            }
+            if (auto& s = m[3]; s.matched)
+            {
+                functions.push_back([c = stoi(s)](Number n) { return n / c; });
+            }
+            if (auto& s = m[4]; s.matched)
+            {
+                functions.push_back(std::bind(ReplaceDigit, _1, stoi(s), stoi(m[5])));
+            }
+            if (auto& s = m[6]; s.matched)
+            {
+                functions.push_back(Oct);
+            }
+            if (auto& s = m[7]; s.matched)
+            {
+                functions.push_back([](Number n) { return n / 10; });
+            }
+        }
 
         return functions;
     }
