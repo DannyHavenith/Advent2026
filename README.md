@@ -16,8 +16,8 @@ Timings
 -------
 These measurements are made on an AMD Ryzen 9 3900X processor, with compiler
 optimizations to the max, after repeatedly running the executables to warm up
-disk caches. The timings do include all file reads and parsing necessary to read
-the input data. Measurements fluctuate by about +/-10us.
+disk caches. The timings include all file reads and parsing necessary to read
+the input data.
 
 Measurements so far:
 
@@ -27,11 +27,13 @@ Measurements so far:
 | 1   | b    | 160us    |
 | 2   | a    |  52us    |
 | 2   | b    |  50us    |
-| 3   | a    |   2ms    |
-| 3   | b    |   7ms    |
+| 3   | a    | 1.8ms    |
+| 3   | b    | 6.9ms    |
 | 4   | a    | 340us    |
-| 4   | b    |   2ms    |
+| 4   | b    | 1.9ms    |
 | 5   | a    |  60us    |
 | 5   | b    |   3ms    |
+| 5   | a    | 2.8us    |
+| 5   | b    | 3.3ms    |
 
 
