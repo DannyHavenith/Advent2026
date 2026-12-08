@@ -33,7 +33,11 @@ Measurements so far:
 | 4   | b    | 1.9ms    |
 | 5   | a    |  60us    |
 | 5   | b    |   3ms    |
-| 5   | a    | 2.8us    |
-| 5   | b    | 3.3ms    |
+| 6   | a    | 2.8us    |
+| 6   | b    | 3.3ms    |
+| 7   | a    | 900us    |
+| 7   | b    |          |
+| 8   | a    |  30us    |
+| 8   | b    |  30us    |
 
 
