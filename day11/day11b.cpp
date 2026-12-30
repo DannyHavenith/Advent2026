@@ -7,7 +7,6 @@
 #include <print>
 #include <regex>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <unordered_set>
 #include <variant>
@@ -16,24 +15,34 @@ namespace
 {
     using Number = std::int64_t;
     using Count = std::uint64_t;
-    // I'm fully aware that having 2 boundaries is redundant, but it makes debugging so much easier if needed.
-    using Range = std::pair<Number, Number>;
-    using Claims = std::map<Range, Count>;
+
+    using ClosedRange = std::pair<Number, Number>;
+
+    // Account how many unique numbers in the original input lead to each number
+    // in a range, i.e. how many numbers "claim" to be the source of a given
+    // output number in each range.
+    using Claims = std::map<ClosedRange, Count>;
     using Claim = Claims::value_type;
 
     constexpr Number plusInfinity = std::numeric_limits<Number>::max();
     constexpr Number minusInfinity = std::numeric_limits<Number>::min();
 
-    Number Begin(const Claim& claim)
+    Number FirstValue(const Claim& claim)
     {
         return claim.first.first;
     }
 
-    Number End(const Claim& claim)
+    Number LastValue(const Claim& claim)
     {
         return claim.first.second;
     }
 
+    Count Quantity(const Claim& claim)
+    {
+        return claim.second;
+    }
+
+    // infinity-safe addition if infinity is on the left hand side
     Number Add(Number l, Number r)
     {
         if (l == plusInfinity) return l;
@@ -67,232 +76,197 @@ namespace
 
     struct Instruction
     {
-        Condition   condition;
-        Operation   operation;
-        std::string text;
+        Condition condition;
+        Operation operation;
     };
 
     using Instructions = std::vector<Instruction>;
 
-    // bool IsConditional(const Instruction& i)
-    // {
-    //     return (not holds_alternative<std::monostate>(i.condition));
-    // }
-
-    struct ConditionalRangeIterator
+    struct SplitClaimsOnCondition
     {
-        const Claims&                     claims;
-        std::function<void(const Claim&)> f;
+        using TwoClaims = std::array<Claims, 2>;
+        const Claims& claimsInput;
 
-        void operator()(std::monostate) const
+        TwoClaims operator()(std::monostate) const
         {
-            std::ranges::for_each(claims, f);
+            return {claimsInput, {}};
         }
 
-        void operator()(const LessThan& lt) const
+        TwoClaims operator()(const LessThan& lt) const
         {
-            auto it = begin(claims);
+            return SplitClaims(lt.number);
+        }
 
-            // first iterate over all claims that are completely below lt.number
-            while (End(*it) <= lt.number)
+        TwoClaims operator()(const GreaterThan& gt) const
+        {
+            auto result = SplitClaims(gt.number + 1);
+            swap(result[0], result[1]);
+            return result;
+        }
+
+    private:
+        TwoClaims SplitClaims(Number lowerBound) const
+        {
+            TwoClaims  result;
+            auto       it = begin(claimsInput);
+            const auto claimsEnd = end(claimsInput);
+            while (it != claimsEnd and LastValue(*it) < lowerBound)
             {
-                f(*it);
+                result[0].insert(*it);
                 ++it;
             }
 
-            if (Begin(*it) == lt.number) return;
-
-            f({{it->first.first, lt.number}, it->second});
-        }
-
-        void operator()(const GreaterThan& gt) const
-        {
-            auto upperBoundPos = std::ranges::upper_bound(
-                claims, gt.number, std::less{}, [](const auto& claim) { return End(claim); });
-
-            // [b, e), e > gt.number
-            if (upperBoundPos != end(claims))
+            if (it != claimsEnd and FirstValue(*it) < lowerBound)
             {
-                // if the first claim partiall falls in the range, add it partially.
-                if (upperBoundPos->first.first <= gt.number)
-                {
-                    f({{gt.number + 1, upperBoundPos->first.second}, upperBoundPos->second});
-                    ++upperBoundPos;
-                }
-
-                while (upperBoundPos != end(claims))
-                {
-                    f(*upperBoundPos++);
-                }
+                result[0].emplace(ClosedRange{FirstValue(*it), lowerBound - 1}, Quantity(*it));
+                result[1].emplace(ClosedRange{lowerBound, LastValue(*it)}, Quantity(*it));
+                ++it;
             }
+
+            while (it != claimsEnd)
+            {
+                result[1].insert(*it);
+                ++it;
+            }
+
+            return result;
         }
     };
 
-    void ForClaimsIn(const Claims& claims, Condition c, std::function<void(const Claim&)> f)
+    struct ApplyOperation
     {
-        std::visit(ConditionalRangeIterator{claims, f}, c);
-    }
+        const Claims& claimsInput;
 
-    struct NegateCondition
-    {
-        Condition operator()(std::monostate) const
+        Claims operator()(const APlusX& apx)
         {
-            return GreaterThan{plusInfinity};
+            return Add(claimsInput, apx.x);
         }
 
-        Condition operator()(const LessThan& lt) const
+        Claims operator()(const XMinusA& xma)
         {
-            return GreaterThan{lt.number - 1};
+            return Add(Negate(claimsInput), xma.x);
         }
 
-        Condition operator()(const GreaterThan& gt) const
+    private:
+        Claims Add(const Claims& input, Number n)
         {
-            return LessThan{gt.number + 1};
+            Claims result;
+            std::ranges::transform(
+                input,
+                inserter(result, end(result)),
+                [n](const auto& claim)
+                { return Claim{{::Add(FirstValue(claim), n), ::Add(LastValue(claim), n)}, Quantity(claim)}; });
+            return result;
+        }
+
+        Claims Negate(const Claims& input)
+        {
+            Claims result;
+            std::ranges::transform(
+                input,
+                inserter(result, begin(result)),
+                [](const auto& claim) { return Claim{{-LastValue(claim), -FirstValue(claim)}, Quantity(claim)}; });
+            return result;
         }
     };
 
-    void AddClaim(Claims& claims, const Claim& claim)
+    Claims MergeClaims(const Claims& l, const Claims& r)
     {
-        Claims                              newClaims;
-        std::vector<Claims::const_iterator> toBeRemoved;
+        auto lit = begin(l);
+        auto rit = begin(r);
 
-        // claim = [cb, ce)
+        if (lit == end(l)) return r;
+        if (rit == end(r)) return l;
 
-        auto lower = std::ranges::upper_bound(claims, Begin(claim), std::less{}, &End);
-        // lower -> [lb, le)
-        // lb <= cb < le
+        Claims result;
 
-        const auto upper = std::ranges::lower_bound(claims, End(claim), std::less{}, &End);
-        // upper -> [ub, ue)
-        // ub < ce <= ue
+        auto lowerPointer = &lit;
+        auto higherPointer = &rit;
 
-        if (upper == lower)
+        auto startValue = minusInfinity;
+
+        while (lit != end(l) and rit != end(r))
         {
-            toBeRemoved.push_back(lower);
-            if (Begin(claim) != Begin(*lower))
+            if ((*lowerPointer)->first > (*higherPointer)->first)
             {
-                newClaims[{upper->first.first, Begin(claim)}] = upper->second;
+                swap(lowerPointer, higherPointer);
             }
-            newClaims[{Begin(claim), End(claim)}] = upper->second + claim.second;
-            if (End(claim) != upper->first.second)
+            auto& lower = *lowerPointer;
+            auto& higher = *higherPointer;
+
+            // from here on, lower is an iterator to a range that is less than
+            // or equal than the range that higher refers to.
+
+            // make sure that startValue is within *lower
+            startValue = std::max(startValue, FirstValue(*lower));
+            if (startValue == FirstValue(*higher))
             {
-                newClaims[{End(claim), upper->first.second}] = upper->second;
+                auto endValue = std::min(LastValue(*lower), LastValue(*higher));
+                result.insert({{startValue, endValue}, Quantity(*higher) + Quantity(*lower)});
+                startValue = endValue + 1;
             }
+            else
+            {
+                auto endValue = std::min(FirstValue(*higher) - 1, LastValue(*lower));
+                result.insert({{startValue, endValue}, Quantity(*lower)});
+                startValue = endValue + 1;
+            }
+
+            if (LastValue(*lower) < startValue) ++lower;
+            if (LastValue(*higher) < startValue) ++higher;
+        }
+
+        if (lit != end(l))
+        {
+            lowerPointer = &lit;
+        }
+        else if (rit != end(r))
+        {
+            lowerPointer = &rit;
         }
         else
         {
-
-            if (Begin(claim) != Begin(*lower))
-            {
-                toBeRemoved.push_back(lower);
-                newClaims[{Begin(*lower), Begin(claim)}] = lower->second;
-                newClaims[{Begin(claim), End(*lower)}] = lower->second + claim.second;
-                ++lower;
-            }
-            while (End(*lower) < End(claim))
-            {
-                lower->second += claim.second;
-                ++lower;
-            }
-            if (End(claim) != End(*lower))
-            {
-                toBeRemoved.push_back(lower);
-                newClaims[{Begin(*lower), End(claim)}] = lower->second + claim.second;
-                newClaims[{End(claim), End(*lower)}] = lower->second;
-            }
+            return result;
         }
-
-        for (const auto removal : toBeRemoved)
+        auto& lower = *lowerPointer;
+        startValue = std::max(startValue, FirstValue(*lower));
+        result.insert({{startValue, LastValue(*lower)}, Quantity(*lower)});
+        ++lower;
+        while (lit != end(l) or rit != end(r))
         {
-            claims.erase(removal);
+            result.insert(*lower++);
         }
 
-        claims.insert(begin(newClaims), end(newClaims));
+        return result;
     }
 
-    Condition Not(const Condition& c)
+    Claims Execute(const Instruction& i, const Claims& input)
     {
-        return std::visit(NegateCondition{}, c);
-    };
-
-    Number Negate(Number n)
-    {
-        if (n == minusInfinity) return plusInfinity;
-        if (n == plusInfinity) return minusInfinity;
-        return -n;
+        const auto [claimsOnTrue, claimsOnFalse] = visit(SplitClaimsOnCondition{input}, i.condition);
+        return MergeClaims(visit(ApplyOperation{claimsOnTrue}, i.operation), claimsOnFalse);
     }
 
-    struct ClaimTransformer
+    Claims Execute(const Instructions& instructions, Claims currentClaims)
     {
-        const Claim& claim;
-
-        Claim operator()(const XMinusA& xmina) const
+        for (const auto& i : instructions)
         {
-
-            return {
-                {Add(Add(Negate(End(claim)), xmina.x), 1), Add(Add(Negate(Begin(claim)), xmina.x), 1)},
-                claim.second};
+            currentClaims = Execute(i, currentClaims);
         }
-
-        Claim operator()(const APlusX& aplusx) const
-        {
-            return {{Add(Begin(claim), aplusx.x), Add(End(claim), aplusx.x)}, claim.second};
-        }
-    };
-
-    Claim TransformClaim(const Operation& op, const Claim& claim)
-    {
-        return std::visit(ClaimTransformer{claim}, op);
+        return currentClaims;
     }
 
-    void AssertClaims(const Claims& claims)
+    Count CountClaims(const Instructions& instructions, Number output)
     {
-        if (claims.empty()) throw std::runtime_error("claims should not be empty");
+        const auto allNumbers = Claims{{{minusInfinity, plusInfinity}, 1}};
 
-        auto lastBoundary = End(*begin(claims));
-        for (const auto& claim : claims | std::views::drop(1))
-        {
-            if (Begin(claim) != lastBoundary) throw std::runtime_error("claim overlap/gap");
-            if (Begin(claim) >= End(claim)) throw std::runtime_error("zero-sized claim");
-            lastBoundary = End(claim);
-        }
-    }
+        const auto executionResult = Execute(instructions, allNumbers);
+        const auto it = std::ranges::find_if(
+            executionResult,
+            [output](const auto& claim) { return FirstValue(claim) <= output and LastValue(claim) >= output; });
 
-    void ForwardClaim(Claims& claims, const Instruction& instruction)
-    {
-        Claims newClaims{{{minusInfinity, plusInfinity}, 0}};
-        ForClaimsIn(claims, Not(instruction.condition), [&newClaims](const Claim& c) { AddClaim(newClaims, c); });
-        AssertClaims(newClaims);
-        ForClaimsIn(
-            claims,
-            instruction.condition,
-            [&newClaims, &instruction](const Claim& c)
-            {
-                //
-                AddClaim(newClaims, TransformClaim(instruction.operation, c));
-            });
-        AssertClaims(newClaims);
-        claims = std::move(newClaims);
-    }
+        assert(it != end(executionResult));
 
-    Claims CalculateClaims(const Instructions& instructions)
-    {
-        Claims claims{{{minusInfinity, plusInfinity}, 1}};
-        for (const auto& instruction : instructions)
-        {
-            ForwardClaim(claims, instruction);
-        }
-
-        return claims;
-    }
-
-    Count CountClaims(const Instructions& instructions, Number claimed)
-    {
-        const auto claims = CalculateClaims(instructions);
-        const auto claimPos = std::ranges::lower_bound(claims, claimed, std::less{}, End);
-        assert(claimPos != end(claims));
-
-        return claimPos->second;
+        return Quantity(*it);
     }
 
 } // namespace
@@ -300,9 +274,9 @@ namespace
 int main()
 {
     Timer         _;
-    std::ifstream input{"example.txt"};
+    std::ifstream input{"input.txt"};
     std::string   line;
-
+    //                                             1         2                        3       4
     const std::regex somePattern{"acc = (?:acc \\+ (-?\\d+)|(-?\\d+) - acc)(?: if acc (<|>) (-?\\d+))?"};
     std::smatch      match;
 
@@ -310,7 +284,6 @@ int main()
     while (getline(input, line) and std::regex_match(line, match, somePattern))
     {
         Instruction instruction{};
-        instruction.text = match[0];
         if (match[3] == "<")
         {
             instruction.condition = LessThan{stol(match[4])};
@@ -333,6 +306,5 @@ int main()
     }
 
     const auto count = CountClaims(instructions, 2026);
-
     std::println("Starters count: {}", count);
 }
