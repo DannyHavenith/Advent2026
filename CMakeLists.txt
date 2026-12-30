@@ -39,4 +39,6 @@ foreach(SOURCE_FILE ${DAY_SOURCES})
 
     set_target_properties(${EXECUTABLE_NAME} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/${DAY_DIR}")
+
+    target_compile_options(${EXECUTABLE_NAME} PRIVATE -Werror=return-type)
 endforeach()
