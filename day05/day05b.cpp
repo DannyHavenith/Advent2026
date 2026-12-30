@@ -2,8 +2,8 @@
 
 #include <fstream>
 #include <functional>
-#include <iostream>
 #include <numeric>
+#include <print>
 #include <regex>
 #include <set>
 #include <string>
@@ -112,5 +112,5 @@ int main()
 
     auto sum = std::accumulate(begin(uniqueValues), end(uniqueValues), 0u);
 
-    std::cout << "sum: " << sum << '\n';
+    std::println("Sum = {}, unique value count = {}", sum, size(uniqueValues));
 }

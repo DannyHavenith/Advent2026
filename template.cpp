@@ -1,7 +1,7 @@
 #include "../timer.h"
 
 #include <fstream>
-#include <iostream>
+#include <print>
 #include <regex>
 #include <string>
 
@@ -23,5 +23,5 @@ int main()
     {
     }
 
-    std::cout << "sum: " << sum << '\n';
+    std::println("Sum: {}", sum);
 }
