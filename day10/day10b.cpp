@@ -6,7 +6,9 @@
 #include <deque>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <print>
+#include <queue>
 #include <ranges>
 #include <set>
 #include <string>
@@ -20,15 +22,25 @@ namespace
     using Position = std::array<unsigned int, 2>;
     using Positions = std::vector<Position>;
     using Distance = std::uint16_t;
+    using Priority = std::array<Distance, 2>; // [distance from start, estimated distance to shelter]
     using Index = std::uint8_t;
     using Indexes = std::set<Index>;
     using Distances = std::unordered_map<Index, Distance>;
-    using RobotShelterDistances = std::vector<Distances>;
     using PosDistance = std::pair<Position, Distance>;
-    using PositionsDistance = std::pair<Positions, Distance>;
+    using PriorityPositions = std::pair<Priority, Positions>;
+    Distance DistanceFromStart(const PriorityPositions& pp)
+    {
+        return pp.first[0];
+    }
+
+    Distance EstimatedCostToEnd(const PriorityPositions& pp)
+    {
+        return pp.first[1];
+    }
+
     using Number = std::uint64_t;
 
-    constexpr std::array<std::pair<int, int>, 4> neighbourPoints{{{-1, 0}, {0, -1}, {0, 1}, {1, 0}}};
+    constexpr std::array<std::pair<int, int>, 4> neighbourOffsets{{{-1, 0}, {0, -1}, {0, 1}, {1, 0}}};
 
     template <typename Container>
     Indexes IndexesOf(const Container& c)
@@ -68,15 +80,16 @@ namespace
     }
 
     void PrintMap(
-        [[maybe_unused]] const Map&                 m,
-        [[maybe_unused]] const Positions&           positions,
-        [[maybe_unused]] const std::set<Positions>& history,
-        [[maybe_unused]] Distance                   distance,
-        [[maybe_unused]] std::size_t                workListSize)
+        [[maybe_unused]] const Map&                           m,
+        [[maybe_unused]] const Positions&                     positions,
+        [[maybe_unused]] const std::map<Positions, Distance>& history,
+        [[maybe_unused]] Distance                             distance,
+        [[maybe_unused]] std::size_t                          workListSize)
     {
 #ifndef NDEBUG
 
-        const auto historyPositions = history | std::views::join | std::ranges::to<std::set<Position>>();
+        using namespace std::views;
+        const auto historyPositions = history | keys | join | std::ranges::to<std::set<Position>>();
         std::print("\033[2J"); // clear screen;
         std::print("\033[s");  // save position
         std::println("Distance: {:05}, worklist size: {:05}", distance, workListSize);
@@ -110,6 +123,8 @@ namespace
 #endif
     }
 
+    // Do a quickie BFS to find the shelter reachable from a (robot-) starting
+    // position.
     Position FindShelter(Map m, Position start)
     {
         std::deque<PosDistance> workList = {{start, 0}};
@@ -119,7 +134,7 @@ namespace
             const auto [current, distance] = workList.front();
             workList.pop_front();
             // At(m, current) = 'O'; // don't revisit
-            for (const auto& [x, y] : neighbourPoints)
+            for (const auto& [x, y] : neighbourOffsets)
             {
                 const Position neighbour = {current[0] + x, current[1] + y};
                 if (At(m, neighbour) == '.')
@@ -152,26 +167,56 @@ namespace
         return result;
     }
 
+    struct CompareByCost
+    {
+        const Positions& targetState;
+
+        bool operator()(const PriorityPositions& left, const PriorityPositions& right) const
+        {
+            return DistanceFromStart(left) + EstimatedCostToEnd(left) >
+                   DistanceFromStart(right) + EstimatedCostToEnd(right);
+        }
+    };
+
+    Distance ManhattanDistance(const Position& l, const Position& r)
+    {
+        return std::abs(static_cast<long>(l[0]) - static_cast<long>(r[0])) +
+               std::abs(static_cast<long>(l[1]) - static_cast<long>(r[1]));
+    }
+
+    Distance EstimatedDistance(const Positions& left, const Positions& right)
+    {
+        using namespace std::views;
+        return std::ranges::max(
+            zip(left, right) | transform([](const auto& p) { return ManhattanDistance(get<0>(p), get<1>(p)); }));
+    }
+
     Number ShortestCombination(const Map& m, const Positions& startingState, const Positions& endState)
     {
         assert(size(startingState) == size(endState));
         if (startingState == endState) return 0;
 
-        std::deque<PositionsDistance> workList{{startingState, 0}};
-        std::set<Positions>           history{startingState};
+        std::priority_queue<PriorityPositions, std::vector<PriorityPositions>, CompareByCost> workList{
+            CompareByCost{endState}, {{{0, EstimatedDistance(startingState, endState)}, startingState}}};
+
+        std::map<Positions, Distance> history{{startingState, 0}};
+
         while (not workList.empty())
         {
-            const auto [state, distance] = workList.front();
-            PrintMap(m, state, history, distance, size(workList));
-            workList.pop_front();
-            for (const auto& [dx, dy] : neighbourPoints)
+            const auto [cost, state] = workList.top();
+            PrintMap(m, state, history, cost[0], size(workList));
+            workList.pop();
+            for (const auto& [dx, dy] : neighbourOffsets)
             {
                 const auto newState = NewState(m, state, dx, dy);
-                if (history.insert(newState).second)
+                const auto newDistance = cost[0] + 1;
+
+                if (history.insert({newState, newDistance}).second or history.at(newState) > newDistance)
                 {
-                    // this is truly a new state
-                    if (newState == endState) return distance + 1;
-                    workList.push_back({newState, distance + 1});
+                    // this is truly a new state or a state with lower distance
+                    if (newState == endState) return newDistance;
+                    workList.push(
+                        {{static_cast<Distance>(newDistance), EstimatedDistance(newState, endState)}, newState});
                 }
             }
         }
@@ -213,6 +258,7 @@ int main()
             currentMap.push_back(line);
         }
     }
+
     if (not currentMap.empty())
     {
         product *= Solve(currentMap);
