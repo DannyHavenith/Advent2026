@@ -14,9 +14,9 @@ All solutions are written in C++20.
 
 Timings
 -------
-These measurements are made on an AMD Ryzen 9 3900X processor, with compiler
-optimizations to the max, after repeatedly running the executables to warm up
-disk caches. The timings include all file reads and parsing necessary to read
+These measurements are made on an AMD Ryzen 9 3900X processor, with default
+CMake release compiler options, after repeatedly running the executables to warm
+up disk caches. The timings include all file reads and parsing necessary to read
 the input data.
 
 Measurements so far:
@@ -42,7 +42,7 @@ Measurements so far:
 | 9   | a    | 6.5ms    |
 | 9   | b    |          |
 | 10  | a    | 450us    |
-| 10  | b    |          |
+| 10  | b    | 425ms    |
 | 11  | a    | 230us    |
 | 11  | b    | 1.7ms    |
 | 12  | a    | 270ms    |

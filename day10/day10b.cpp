@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <deque>
 #include <fstream>
@@ -28,6 +29,22 @@ namespace
     using Distances = std::unordered_map<Index, Distance>;
     using PosDistance = std::pair<Position, Distance>;
     using PriorityPositions = std::pair<Priority, Positions>;
+
+    struct PositionHash
+    {
+        std::size_t operator()(const Position& p) const noexcept
+        {
+            std::size_t seed = std::hash<unsigned int>{}(p[0]);
+            std::size_t h2 = std::hash<unsigned int>{}(p[1]);
+            // Boost-style hash_combine to reduce collisions vs. plain XOR
+            seed ^= h2 + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
+            return seed;
+        }
+    };
+
+    // for memoization
+    using DistancesCache = std::unordered_map<Position, Distance, PositionHash>;
+
     Distance DistanceFromStart(const PriorityPositions& pp)
     {
         return pp.first[0];
@@ -87,8 +104,19 @@ namespace
         [[maybe_unused]] std::size_t                          workListSize)
     {
 #ifndef NDEBUG
-
+        using namespace std::chrono;
+        using TimePoint = steady_clock::time_point;
         using namespace std::views;
+
+        static TimePoint          lastDisplayTime = TimePoint{};
+        static std::set<Position> unshown;
+        unshown.insert(begin(positions), end(positions));
+
+        if (steady_clock::now() - lastDisplayTime < 5ms)
+        {
+            return;
+        }
+
         const auto historyPositions = history | keys | join | std::ranges::to<std::set<Position>>();
         std::print("\033[2J"); // clear screen;
         std::print("\033[s");  // save position
@@ -99,7 +127,7 @@ namespace
             auto colCount = 0u;
             for (const auto& c : row)
             {
-                if (std::ranges::find(positions, Position{rowCount, colCount}) != end(positions))
+                if (unshown.contains({rowCount, colCount}))
                 {
                     std::print("\033[31m@\033[0m");
                 }
@@ -118,14 +146,15 @@ namespace
         }
         std::print("\033[u"); // restore position
 
-        using namespace std::literals;
-        // std::this_thread::sleep_for(20ms);
+        lastDisplayTime = steady_clock::now();
+        unshown.clear();
+
 #endif
     }
 
     // Do a quickie BFS to find the shelter reachable from a (robot-) starting
     // position.
-    Position FindShelter(Map m, Position start)
+    std::pair<Position, Distance> FindShelter(Map m, Position start)
     {
         std::deque<PosDistance> workList = {{start, 0}};
         Distances               distances;
@@ -137,18 +166,20 @@ namespace
             for (const auto& [x, y] : neighbourOffsets)
             {
                 const Position neighbour = {current[0] + x, current[1] + y};
-                if (At(m, neighbour) == '.')
+                if (At(m, neighbour) == '.' or At(m, neighbour) == '@')
                 {
                     At(m, neighbour) = 'o';
                     workList.emplace_back(neighbour, distance + 1);
                 }
                 else if (At(m, neighbour) == 'S')
                 {
-                    return neighbour;
+                    return {neighbour, distance + 1};
                 }
             }
         }
-        return {0, 0};
+
+        throw std::runtime_error("we shouldn't be here");
+        return {{0, 0}, std::numeric_limits<Distance>::max()};
     }
 
     Positions NewState(const Map& m, const Positions& state, int dx, int dy)
@@ -184,11 +215,32 @@ namespace
                std::abs(static_cast<long>(l[1]) - static_cast<long>(r[1]));
     }
 
+    Distance ActualDistance(const Position& p, const Map& m)
+    {
+        return FindShelter(m, p).second;
+    }
+
     Distance EstimatedDistance(const Positions& left, const Positions& right)
     {
         using namespace std::views;
         return std::ranges::max(
             zip(left, right) | transform([](const auto& p) { return ManhattanDistance(get<0>(p), get<1>(p)); }));
+    }
+
+    Distance MaxPathDistance(const Positions& positions, const Map& m, DistancesCache& cache)
+    {
+        using namespace std::views;
+        return std::ranges::max(
+            positions | transform(
+                            [&m, &cache](const auto& p) -> Distance
+                            {
+                                auto it = cache.find(p);
+                                if (it == end(cache))
+                                {
+                                    it = cache.emplace(p, ActualDistance(p, m)).first;
+                                }
+                                return it->second;
+                            }));
     }
 
     Number ShortestCombination(const Map& m, const Positions& startingState, const Positions& endState)
@@ -200,6 +252,7 @@ namespace
             CompareByCost{endState}, {{{0, EstimatedDistance(startingState, endState)}, startingState}}};
 
         std::map<Positions, Distance> history{{startingState, 0}};
+        DistancesCache                cache;
 
         while (not workList.empty())
         {
@@ -211,12 +264,13 @@ namespace
                 const auto newState = NewState(m, state, dx, dy);
                 const auto newDistance = cost[0] + 1;
 
-                if (history.insert({newState, newDistance}).second or history.at(newState) > newDistance)
+                if (const auto [it, didInsert] = history.emplace(newState, newDistance);
+                    didInsert or it->second > newDistance)
                 {
                     // this is truly a new state or a state with lower distance
                     if (newState == endState) return newDistance;
                     workList.push(
-                        {{static_cast<Distance>(newDistance), EstimatedDistance(newState, endState)}, newState});
+                        {{static_cast<Distance>(newDistance), MaxPathDistance(newState, m, cache)}, newState});
                 }
             }
         }
@@ -230,7 +284,7 @@ namespace
         Positions endState;
         for (const auto robotPosition : robots)
         {
-            endState.push_back(FindShelter(m, robotPosition));
+            endState.push_back(FindShelter(m, robotPosition).first);
         }
 
         return ShortestCombination(m, robots, endState);
@@ -250,7 +304,6 @@ int main()
         if (line.empty())
         {
             product *= Solve(currentMap);
-            std::println("Product so far: {}", product);
             currentMap.clear();
         }
         else
