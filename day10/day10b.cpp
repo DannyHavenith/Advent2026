@@ -96,14 +96,25 @@ namespace
         return m[p[0]][p[1]];
     }
 
+#ifdef NDEBUG
     void PrintMap(
-        [[maybe_unused]] const Map&                           m,
-        [[maybe_unused]] const Positions&                     positions,
-        [[maybe_unused]] const std::map<Positions, Distance>& history,
-        [[maybe_unused]] Distance                             distance,
-        [[maybe_unused]] std::size_t                          workListSize)
+        const Map&,
+        const Positions&,
+        const std::map<Positions, Distance>&,
+        Distance,
+        std::size_t,
+        bool = true)
     {
-#ifndef NDEBUG
+    }
+#else
+    void PrintMap(
+        const Map&                           m,
+        const Positions&                     positions,
+        const std::map<Positions, Distance>& history,
+        Distance                             distance,
+        std::size_t                          workListSize,
+        bool                                 forced = false)
+    {
         using namespace std::chrono;
         using TimePoint = steady_clock::time_point;
         using namespace std::views;
@@ -112,7 +123,7 @@ namespace
         static std::set<Position> unshown;
         unshown.insert(begin(positions), end(positions));
 
-        if (steady_clock::now() - lastDisplayTime < 5ms)
+        if (steady_clock::now() - lastDisplayTime < 5ms and not forced)
         {
             return;
         }
@@ -148,9 +159,8 @@ namespace
 
         lastDisplayTime = steady_clock::now();
         unshown.clear();
-
-#endif
     }
+#endif
 
     // Do a quickie BFS to find the shelter reachable from a (robot-) starting
     // position.
@@ -215,7 +225,7 @@ namespace
                std::abs(static_cast<long>(l[1]) - static_cast<long>(r[1]));
     }
 
-    Distance ActualDistance(const Position& p, const Map& m)
+    Distance ShortestDistanceToShelter(const Position& p, const Map& m)
     {
         return FindShelter(m, p).second;
     }
@@ -234,10 +244,12 @@ namespace
             positions | transform(
                             [&m, &cache](const auto& p) -> Distance
                             {
+                                // Determine the length of the shortest path from p to its shelter
+                                // but first look in our memoization cache.
                                 auto it = cache.find(p);
                                 if (it == end(cache))
                                 {
-                                    it = cache.emplace(p, ActualDistance(p, m)).first;
+                                    it = cache.emplace(p, ShortestDistanceToShelter(p, m)).first;
                                 }
                                 return it->second;
                             }));
@@ -261,16 +273,20 @@ namespace
             workList.pop();
             for (const auto& [dx, dy] : neighbourOffsets)
             {
-                const auto newState = NewState(m, state, dx, dy);
-                const auto newDistance = cost[0] + 1;
+                const auto     newState = NewState(m, state, dx, dy);
+                const Distance newDistance = cost[0] + 1;
 
                 if (const auto [it, didInsert] = history.emplace(newState, newDistance);
                     didInsert or it->second > newDistance)
                 {
                     // this is truly a new state or a state with lower distance
-                    if (newState == endState) return newDistance;
-                    workList.push(
-                        {{static_cast<Distance>(newDistance), MaxPathDistance(newState, m, cache)}, newState});
+                    if (newState == endState)
+                    {
+                        PrintMap(m, newState, history, cost[0], size(workList), true);
+                        return newDistance;
+                    }
+                    it->second = newDistance;
+                    workList.emplace(std::array{newDistance, MaxPathDistance(newState, m, cache)}, newState);
                 }
             }
         }
